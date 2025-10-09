@@ -131,7 +131,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					break
 				}
 			}
-		case "enter":
+		case "d":
 			file := app.curFolder.children[app.curFolder.selectedIdx]
 			if file.folder != nil {
 				break

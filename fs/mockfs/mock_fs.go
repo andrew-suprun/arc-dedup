@@ -52,7 +52,7 @@ func (fsys *FS) scan(events fs.Events) {
 
 func readMetas() fs.FileMetas {
 	result := []fs.FileMeta{}
-	hashInfoFile, err := os.Open("data/.meta.csv")
+	hashInfoFile, err := os.Open(".meta.csv")
 	if err != nil {
 		return nil
 	}

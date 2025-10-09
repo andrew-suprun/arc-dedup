@@ -99,7 +99,7 @@ func (fsys *FS) scan(events fs.Events) {
 
 		sys := info.Sys().(*syscall.Stat_t)
 		readMeta := metaMap[sys.Ino]
-		if readMeta != nil && readMeta.ModTime == modTime && readMeta.Size == size {
+		if readMeta != nil && readMeta.ModTime.Equal(modTime) && readMeta.Size == size {
 			file.Hash = readMeta.Hash
 		}
 
@@ -168,7 +168,7 @@ func (fsys *FS) readMeta() map[uint64]*fs.FileMeta {
 			}
 
 			info, ok := metas[iNode]
-			if hash != "" && ok && info.ModTime == modTime && info.Size == int(size) {
+			if hash != "" && ok && info.ModTime.Equal(modTime) && info.Size == int(size) {
 				metas[iNode].Hash = hash
 			}
 		}
