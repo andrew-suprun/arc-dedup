@@ -61,9 +61,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if app.curFolder.selectedIdx < 0 {
 			app.curFolder.selectedIdx = 0
 		}
-		if app.curFolder.offsetIdx >= len(app.curFolder.children)+4-app.screenHeight {
-			app.curFolder.offsetIdx = len(app.curFolder.children) + 4 - app.screenHeight
+		if app.curFolder.offsetIdx > app.curFolder.selectedIdx {
+			app.curFolder.offsetIdx = app.curFolder.selectedIdx
 		}
+		if app.curFolder.offsetIdx < app.curFolder.selectedIdx+5-app.screenHeight {
+			app.curFolder.offsetIdx = app.curFolder.selectedIdx + 5 - app.screenHeight
+		}
+
+		// len(app.curFolder.children) + 4 - app.screenHeight
 		if app.curFolder.offsetIdx < 0 {
 			app.curFolder.offsetIdx = 0
 		}

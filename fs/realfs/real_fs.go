@@ -80,11 +80,12 @@ func (fsys *FS) scan(events fs.Events) {
 		modTime = modTime.UTC().Round(time.Second)
 
 		path = norm.NFC.String(path)
+		fullPath := filepath.Join(fsys.root, path)
 		file := &fs.FileMeta{
 			Path:    path,
 			Size:    size,
 			ModTime: modTime,
-			Hash:    hashFile(path, info),
+			Hash:    hashFile(fullPath, info),
 		}
 
 		metas = append(metas, *file)
