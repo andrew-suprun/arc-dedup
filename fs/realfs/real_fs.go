@@ -3,7 +3,7 @@ package realfs
 import (
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/csv"
+	"encoding/binary"
 	"fmt"
 	"io"
 	iofs "io/fs"
@@ -12,21 +12,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/pkg/xattr"
 	"golang.org/x/text/unicode/norm"
 
 	"dedup/fs"
 )
-
-const hashFileName = ".meta.csv"
-const bufSize = 256 * 1024
-
-type meta struct {
-	inode uint64
-	file  *fs.FileMeta
-}
 
 type FS struct {
 	root string
@@ -55,11 +47,7 @@ func (fsys *FS) Remove(path string) {
 func (fsys *FS) scan(events fs.Events) {
 	metas := fs.FileMetas{}
 
-	metaMap := fsys.readMeta()
-	var metaSlice []*meta
-
 	defer func() {
-		_ = fsys.storeMeta(fsys.root, metaSlice)
 		events.Send(fs.ArchiveHashed{})
 	}()
 
@@ -91,25 +79,15 @@ func (fsys *FS) scan(events fs.Events) {
 		modTime := info.ModTime()
 		modTime = modTime.UTC().Round(time.Second)
 
+		path = norm.NFC.String(path)
 		file := &fs.FileMeta{
-			Path:    norm.NFC.String(path),
+			Path:    path,
 			Size:    size,
 			ModTime: modTime,
-		}
-
-		sys := info.Sys().(*syscall.Stat_t)
-		readMeta := metaMap[sys.Ino]
-		if readMeta != nil && readMeta.ModTime.Equal(modTime) && readMeta.Size == size {
-			file.Hash = readMeta.Hash
+			Hash:    hashFile(path, info),
 		}
 
 		metas = append(metas, *file)
-
-		metaSlice = append(metaSlice, &meta{
-			inode: sys.Ino,
-			file:  file,
-		})
-		metaMap[sys.Ino] = file
 
 		return nil
 	})
@@ -120,122 +98,6 @@ func (fsys *FS) scan(events fs.Events) {
 	}
 
 	events.Send(metas)
-
-	for _, meta := range metaSlice {
-		if meta.file.Hash != "" {
-			continue
-		}
-		log.Printf("hash %q\n", meta.file.Path)
-		meta.file.Hash = fsys.hashFile(meta.file)
-		events.Send(fs.FileHashed{
-			Path: meta.file.Path,
-			Hash: meta.file.Hash,
-		})
-	}
-}
-
-func (fsys *FS) readMeta() map[uint64]*fs.FileMeta {
-	metas := map[uint64]*fs.FileMeta{}
-	absHashFileName := filepath.Join(fsys.root, hashFileName)
-	hashInfoFile, err := os.Open(absHashFileName)
-	if err != nil {
-		return metas
-	}
-	defer hashInfoFile.Close()
-
-	records, err := csv.NewReader(hashInfoFile).ReadAll()
-	if err != nil || len(records) == 0 {
-		return metas
-	}
-
-	for _, record := range records[1:] {
-		if len(record) == 5 {
-			iNode, er1 := strconv.ParseUint(record[0], 10, 64)
-			path := record[1]
-			size, er2 := strconv.ParseUint(record[2], 10, 64)
-			modTime, er3 := time.Parse(time.RFC3339, record[3])
-			modTime = modTime.UTC().Round(time.Second)
-			hash := record[4]
-			if hash == "" || er1 != nil || er2 != nil || er3 != nil {
-				continue
-			}
-
-			metas[iNode] = &fs.FileMeta{
-				Path:    path,
-				Size:    int(size),
-				ModTime: modTime,
-				Hash:    hash,
-			}
-
-			info, ok := metas[iNode]
-			if hash != "" && ok && info.ModTime.Equal(modTime) && info.Size == int(size) {
-				metas[iNode].Hash = hash
-			}
-		}
-	}
-	return metas
-}
-
-func (s *FS) storeMeta(root string, metas []*meta) error {
-	result := make([][]string, 1, len(metas)+1)
-	result[0] = []string{"INode", "Name", "Size", "ModTime", "Hash"}
-
-	for _, meta := range metas {
-		if meta.file.Hash == "" {
-			continue
-		}
-		result = append(result, []string{
-			fmt.Sprint(meta.inode),
-			norm.NFC.String(meta.file.Path),
-			fmt.Sprint(meta.file.Size),
-			meta.file.ModTime.UTC().Format(time.RFC3339Nano),
-			meta.file.Hash,
-		})
-	}
-
-	absHashFileName := filepath.Join(root, hashFileName)
-	hashInfoFile, err := os.Create(absHashFileName)
-
-	if err != nil {
-		return err
-	}
-	err = csv.NewWriter(hashInfoFile).WriteAll(result)
-	_ = hashInfoFile.Close()
-	return err
-}
-
-func (fsys *FS) hashFile(meta *fs.FileMeta) string {
-	hash := sha256.New()
-	buf := make([]byte, bufSize)
-	path := filepath.Join(fsys.root, meta.Path)
-
-	file, err := os.Open(path)
-	if err != nil {
-		log.Printf("Error: failed to scan archive %q: %#v\n", fsys.root, err)
-		return ""
-	}
-	defer file.Close()
-
-	offset := bufSize
-	if meta.Size > 2*bufSize {
-		offset = meta.Size - bufSize
-	}
-	nr, er := file.Read(buf)
-	if er != nil && er != io.EOF {
-		log.Printf("Error: failed to scan archive %q: %#v\n", fsys.root, err)
-		return ""
-	}
-	hash.Write(buf[0:nr])
-	if meta.Size > bufSize {
-		nr, er := file.ReadAt(buf, int64(offset))
-		if er != nil && er != io.EOF {
-			log.Printf("Error: failed to scan archive %q: %#v\n", fsys.root, err)
-			return ""
-		}
-		hash.Write(buf[0:nr])
-	}
-
-	return base64.RawURLEncoding.EncodeToString(hash.Sum(nil))
 }
 
 func AbsPath(path string) (string, error) {
@@ -251,4 +113,72 @@ func AbsPath(path string) (string, error) {
 		return "", err
 	}
 	return path, nil
+}
+
+const fileMetaFields = 4
+const fileMetaVersion = "v1"
+const bufSize int64 = 256 * 1024
+
+func hashFile(path string, info iofs.FileInfo) string {
+	meta := getMeta(path)
+	record := strings.Split(meta, ",")
+	if len(record) == fileMetaFields {
+		version := record[0]
+		size, _ := strconv.ParseInt(record[1], 10, 64)
+		modTime, _ := time.Parse(time.RFC3339, record[2])
+		modTime = modTime.UTC().Round(time.Second)
+		hash := record[3]
+		if version == fileMetaVersion && size == info.Size() && modTime.Equal(info.ModTime().UTC().Round(time.Second)) && hash != "" {
+			return hash
+		}
+	}
+
+	hash := sha256.New()
+	hash.Write([]byte(fileMetaVersion))
+
+	buf := make([]byte, bufSize)
+	binary.LittleEndian.PutUint64(buf, uint64(info.Size()))
+	hash.Write(buf[:8])
+
+	file, err := os.Open(path)
+	if err != nil {
+		panic(err)
+	}
+	defer file.Close()
+
+	offset := bufSize
+	if info.Size() > 2*bufSize {
+		offset = info.Size() - bufSize
+	}
+	nr, er := file.Read(buf)
+	if er != nil && er != io.EOF {
+		panic(er)
+	}
+	hash.Write(buf[:nr])
+	if info.Size() > bufSize {
+		nr, er := file.ReadAt(buf, offset)
+		if er != nil && er != io.EOF {
+			panic(er)
+		}
+		hash.Write(buf[:nr])
+	}
+	strHash := base64.RawURLEncoding.EncodeToString(hash.Sum(nil))
+	setFileHash(path, info.Size(), info.ModTime(), strHash)
+	return strHash
+}
+
+func setFileHash(path string, size int64, modTime time.Time, hash string) {
+	meta := fmt.Sprintf("%s,%d,%s,%s", fileMetaVersion, size, modTime.UTC().Round(time.Second).Format(time.RFC3339), hash)
+	setMeta(path, meta)
+}
+
+const metaName = ".dup.meta."
+
+func getMeta(path string) string {
+	data, _ := xattr.Get(path, metaName)
+	return string(data)
+}
+
+func setMeta(path string, value string) {
+	xattr.Set(path, metaName, []byte(value))
 }
