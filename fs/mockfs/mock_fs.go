@@ -32,21 +32,8 @@ func (fsys *FS) Remove(path string) {
 }
 
 func (fsys *FS) scan(events fs.Events) {
-	time.Sleep(time.Second)
 	metas := readMetas()
-	for i := range metas {
-		metas[i].Hash = ""
-	}
 	events.Send(metas)
-	metas = readMetas()
-	for _, file := range metas {
-		events.Send(fs.FileHashed{
-			Path: file.Path,
-			Hash: file.Hash,
-		})
-		time.Sleep(time.Millisecond)
-	}
-
 	events.Send(fs.ArchiveHashed{})
 }
 

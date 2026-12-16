@@ -230,12 +230,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		app.rootFolder.updateMetas()
 		app.rootFolder.sortRec()
 
-	case fs.FileHashed:
-		file := app.findFile(parsePath(msg.Path))
-		file.hash = msg.Hash
-		app.hashed++
-		app.state = archiveHashing
-
 	case fs.ArchiveHashed:
 		app.state = archiveReady
 		app.analyze()

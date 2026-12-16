@@ -24,10 +24,5 @@ type FileMeta struct {
 
 type FileMetas []FileMeta
 
-type FileHashed struct {
-	Path string
-	Hash string
-}
-
 type ArchiveHashed struct {
 }
