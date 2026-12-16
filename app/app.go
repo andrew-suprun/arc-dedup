@@ -3,6 +3,7 @@ package app
 import (
 	"dedup/fs"
 	"log"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -158,6 +159,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 			app.analyze()
+		case " ":
+			exec.Command("open", "-a", "Preview", app.selectedFileFullPath()).Run()
+		case "r":
+			exec.Command("open", "-R", app.selectedFileFullPath()).Run()
+		case "o":
+			exec.Command("open", app.selectedFileFullPath()).Run()
 		}
 
 	case tea.MouseMsg:
@@ -228,6 +235,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		app.analyze()
 	}
 	return m, nil
+}
+
+func (app *app) selectedFileFullPath() string {
+	selected := app.curFolder.children[app.curFolder.selectedIdx]
+	fullPath := filepath.Join(selected.fullPath()...)
+	return filepath.Join(app.fs.Root(), fullPath)
 }
 
 func (m model) View() string {
