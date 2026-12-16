@@ -81,6 +81,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		app.screenWidth = msg.Width
 
 	case tea.KeyMsg:
+		log.Printf("#Key %s", msg.String())
 		switch msg.String() {
 		case "esc":
 			return m, tea.Quit
@@ -165,6 +166,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			exec.Command("open", "-R", app.selectedFileFullPath()).Run()
 		case "o":
 			exec.Command("open", app.selectedFileFullPath()).Run()
+		case "ctrl+u":
+			selected := app.curFolder.children[app.curFolder.selectedIdx]
+			app.fs.Remove(filepath.Join(selected.fullPath()...))
+			app.deleteFile(selected)
+			app.analyze()
 		}
 
 	case tea.MouseMsg:
